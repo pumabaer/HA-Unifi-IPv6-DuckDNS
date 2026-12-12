@@ -17,15 +17,23 @@ sie nicht, deshalb fragt diese Integration das Gateway direkt.
    führt `ip -6 route get 2606:4700:4700::1111` aus. Die Antwort enthält hinter `src` die
    globale IPv6-Adresse, die das Gateway gerade ins Internet nutzt – also die des aktiven
    WAN (auch nach einem Failover).
-2. Hat sich die Adresse geändert, wird sie an DuckDNS gesendet. Zusätzlich einmal nach
-   jedem Start von Home Assistant und – einstellbar – spätestens alle 24 Stunden.
+2. Je nach Einstellung **„Was übertragen wird“** geht an DuckDNS:
+   - **IPv4 und IPv6** (Standard): die IPv6 vom Gateway; die IPv4 erkennt DuckDNS selbst
+     an der Anfrage. Da sich eine IPv4-Änderung nur so feststellen lässt, wird DuckDNS bei
+     jeder Prüfung kontaktiert.
+   - **Nur IPv4**: nur der A-Eintrag (automatisch erkannt), der AAAA-Eintrag bleibt
+     unverändert. In diesem Modus wird das Gateway nicht per SSH abgefragt.
+   - **Nur IPv6**: nur der AAAA-Eintrag; der aktuelle A-Eintrag der Domain wird
+     unverändert zurückgeschickt. Gesendet wird bei Änderung, nach jedem Start und –
+     einstellbar – spätestens alle 24 Stunden.
 
 ## Entitäten
 
 | Entität | Inhalt |
 | --- | --- |
-| `sensor.…_wan_ipv6` | aktuelle IPv6 des Gateways |
+| `sensor.…_wan_ipv6` | aktuelle IPv6 des Gateways (nicht im Modus „Nur IPv4“) |
 | `sensor.…_letzte_duckdns_aktualisierung` | Zeitpunkt der letzten erfolgreichen DuckDNS-Aktualisierung |
+| `sensor.…_duckdns_ipv4` | IPv4, die DuckDNS für die Domain gespeichert hat |
 | `binary_sensor.…_problem` | an, wenn das Gateway nicht lesbar ist oder DuckDNS ablehnt; Attribut `error` nennt den Grund |
 | `button.…_duckdns_jetzt_aktualisieren` | Adresse sofort lesen und an DuckDNS senden |
 
@@ -58,7 +66,7 @@ sofort geprüft, dass SSH und Token stimmen. Passwort und Token liegen in der
 Konfiguration der Integration, nicht in Automationen oder YAML-Dateien, und werden im
 Diagnose-Download ausgeblendet.
 
-Optionen (Zahnrad an der Integration): Prüfintervall, Mindestintervall für DuckDNS,
+Optionen (Zahnrad an der Integration): was übertragen wird, Prüfintervall, Mindestintervall für DuckDNS,
 Abfrage-Adresse.
 
 Gateway-Zugang, DuckDNS-Domain(s) und Token lassen sich später über
@@ -69,9 +77,11 @@ bleiben, dann gelten die gespeicherten weiter.
 
 - Der SSH-Host-Schlüssel wird nicht geprüft (wie bei der Integration *SSH Command* mit
   `check_known_hosts: false`). Die Verbindung geht nur ins eigene LAN.
-- DuckDNS setzt bei einem Aufruf ohne `ip`-Parameter den **IPv4**-Eintrag automatisch auf
-  die öffentliche IPv4, von der die Anfrage kommt. Das ist bei einem Heimnetz in der
-  Regel genau die richtige Adresse.
+- Die IPv4 setzt DuckDNS auf die öffentliche IPv4, von der die Anfrage kommt – bei einem
+  Heimnetz in der Regel genau die richtige Adresse, auch wenn vor dem Gateway noch ein
+  Router (z. B. eine FRITZ!Box) hängt.
+- „Nur IPv6“ liest den bestehenden A-Eintrag per DNS und schickt ihn mit. Hat die Domain
+  noch gar keinen A-Eintrag, kann DuckDNS beim ersten Mal selbst einen setzen.
 - Nach einem UniFi-Firmware-Update kann das SSH-Passwort zurückgesetzt sein. Dann meldet
   Home Assistant eine erneute Anmeldung (*Reparaturen*), und das neue Passwort wird
   einfach dort eingegeben.

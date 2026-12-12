@@ -10,13 +10,15 @@
           "username": "SSH user",
           "password": "SSH password",
           "domains": "DuckDNS domain(s)",
-          "duckdns_token": "DuckDNS token"
+          "duckdns_token": "DuckDNS token",
+          "records": "Records to update"
         },
         "data_description": {
           "host": "IP address of the UDM / UXG / UCG, e.g. 192.168.1.1",
           "username": "On UniFi OS this is usually root. The SSH password is set in the UniFi console under Settings → Control Plane → Console → SSH.",
           "domains": "Only the name, e.g. myhome (myhome.duckdns.org also works). Several names separated by commas.",
-          "duckdns_token": "The token shown on duckdns.org after login."
+          "duckdns_token": "The token shown on duckdns.org after login.",
+          "records": "IPv4 + IPv6, only IPv4 or only IPv6. The IPv4 address is detected by DuckDNS itself (the public IPv4 the request comes from)."
         }
       },
       "reauth_confirm": {
@@ -63,12 +65,14 @@
         "data": {
           "scan_interval_minutes": "Check every",
           "force_update_hours": "Send to DuckDNS at least every",
-          "target": "Lookup address"
+          "target": "Lookup address",
+          "records": "Records to update"
         },
         "data_description": {
           "scan_interval_minutes": "How often the gateway is asked for its address. DuckDNS is only contacted when the address changed.",
           "force_update_hours": "Send the address to DuckDNS again after this many hours even without a change. 0 = only on change.",
-          "target": "Any global IPv6 address. The gateway is only asked which source address it would use to reach it."
+          "target": "Any global IPv6 address. The gateway is only asked which source address it would use to reach it.",
+          "records": "IPv4 + IPv6, only IPv4 or only IPv6. The IPv4 address is detected by DuckDNS itself (the public IPv4 the request comes from)."
         }
       }
     }
@@ -85,6 +89,9 @@
       },
       "duckdns_last_update": {
         "name": "Last DuckDNS update"
+      },
+      "duckdns_ipv4": {
+        "name": "DuckDNS IPv4"
       }
     },
     "binary_sensor": {
@@ -109,6 +116,15 @@
     },
     "read_failed": {
       "message": "Could not read the IPv6 address from the gateway: {error}"
+    }
+  },
+  "selector": {
+    "records": {
+      "options": {
+        "both": "IPv4 and IPv6",
+        "ipv4": "Only IPv4 (IPv6 record stays unchanged)",
+        "ipv6": "Only IPv6 (IPv4 record stays unchanged)"
+      }
     }
   }
 }

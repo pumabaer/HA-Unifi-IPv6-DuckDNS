@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import ipaddress
 import logging
 import re
@@ -114,11 +115,49 @@ async def async_get_wan_ipv6(
     return parse_source_address(output)
 
 
+@dataclass
+class DuckDnsResult:
+    """What DuckDNS reported back (verbose answer)."""
+
+    ipv4: str | None
+    ipv6: str | None
+    changed: bool
+
+
+async def async_resolve_ipv4(host: str) -> str | None:
+    """Current A record of a DuckDNS name, used to keep IPv4 unchanged."""
+    loop = asyncio.get_running_loop()
+    try:
+        async with asyncio.timeout(10):
+            infos = await loop.getaddrinfo(host, None, family=socket.AF_INET)
+    except (OSError, TimeoutError):
+        return None
+    for info in infos:
+        address = ipaddress.IPv4Address(info[4][0])
+        if address.is_global:
+            return str(address)
+    return None
+
+
 async def async_update_duckdns(
-    session: aiohttp.ClientSession, domains: str, token: str, ipv6: str
-) -> str:
-    """Send the AAAA record to DuckDNS. Returns DuckDNS's answer."""
-    params = {"domains": domains, "token": token, "ipv6": ipv6, "verbose": "true"}
+    session: aiohttp.ClientSession,
+    domains: str,
+    token: str,
+    *,
+    ipv6: str | None = None,
+    ipv4: str | None = None,
+) -> DuckDnsResult:
+    """Update DuckDNS.
+
+    - ``ipv6`` given: the AAAA record is set to it, otherwise left alone.
+    - ``ipv4`` given: the A record is set to it. Without it DuckDNS takes the
+      public IPv4 the request comes from (auto-detection).
+    """
+    params = {"domains": domains, "token": token, "verbose": "true"}
+    if ipv4:
+        params["ip"] = ipv4
+    if ipv6:
+        params["ipv6"] = ipv6
     try:
         async with asyncio.timeout(DUCKDNS_TIMEOUT):
             async with session.get(DUCKDNS_URL, params=params) as resp:
@@ -127,8 +166,14 @@ async def async_update_duckdns(
     except (aiohttp.ClientError, TimeoutError) as err:
         raise DuckDnsError(f"request failed: {type(err).__name__}") from err
 
-    first_line = text.splitlines()[0] if text else ""
+    lines = [line.strip() for line in text.splitlines()]
+    first_line = lines[0] if lines else ""
     if status != 200 or first_line != "OK":
         # Never log the token: only status and the first line of the answer.
         raise DuckDnsError(f"DuckDNS answered HTTP {status}: {first_line or 'empty'}")
-    return text
+    # Verbose answer: OK / <ipv4> / <ipv6> / UPDATED|NOCHANGE
+    return DuckDnsResult(
+        ipv4=lines[1] or None if len(lines) > 1 else None,
+        ipv6=lines[2] or None if len(lines) > 2 else None,
+        changed=len(lines) > 3 and lines[3] == "UPDATED",
+    )

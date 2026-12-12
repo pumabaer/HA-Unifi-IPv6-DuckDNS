@@ -11,6 +11,13 @@ CONF_DUCKDNS_TOKEN: Final = "duckdns_token"
 CONF_TARGET: Final = "target"
 CONF_SCAN_INTERVAL_MIN: Final = "scan_interval_minutes"
 CONF_FORCE_HOURS: Final = "force_update_hours"
+CONF_RECORDS: Final = "records"
+
+RECORDS_BOTH: Final = "both"
+RECORDS_IPV4: Final = "ipv4"
+RECORDS_IPV6: Final = "ipv6"
+RECORDS_OPTIONS: Final = [RECORDS_BOTH, RECORDS_IPV4, RECORDS_IPV6]
+DEFAULT_RECORDS: Final = RECORDS_BOTH
 
 DEFAULT_PORT: Final = 22
 DEFAULT_USERNAME: Final = "root"

@@ -16,6 +16,9 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -27,6 +30,7 @@ from .api import (
     InvalidAuth,
     NoIPv6,
     async_get_wan_ipv6,
+    async_resolve_ipv4,
     async_update_duckdns,
     normalize_domains,
 )
@@ -34,19 +38,31 @@ from .const import (
     CONF_DOMAINS,
     CONF_DUCKDNS_TOKEN,
     CONF_FORCE_HOURS,
+    CONF_RECORDS,
     CONF_SCAN_INTERVAL_MIN,
     CONF_TARGET,
     DEFAULT_FORCE_HOURS,
     DEFAULT_PORT,
+    DEFAULT_RECORDS,
     DEFAULT_SCAN_INTERVAL_MIN,
     DEFAULT_TARGET,
     DEFAULT_USERNAME,
     DOMAIN,
+    RECORDS_IPV4,
+    RECORDS_IPV6,
+    RECORDS_OPTIONS,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+RECORDS_SELECTOR = SelectSelector(
+    SelectSelectorConfig(
+        options=RECORDS_OPTIONS,
+        translation_key=CONF_RECORDS,
+        mode=SelectSelectorMode.LIST,
+    )
+)
 
 
 def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -62,35 +78,48 @@ def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
             vol.Required(CONF_DOMAINS, default=defaults.get(CONF_DOMAINS, "")): str,
             vol.Required(CONF_DUCKDNS_TOKEN): PASSWORD_SELECTOR,
+            vol.Required(
+                CONF_RECORDS, default=defaults.get(CONF_RECORDS, DEFAULT_RECORDS)
+            ): RECORDS_SELECTOR,
         }
     )
 
 
-async def _validate(hass, data: dict[str, Any]) -> tuple[str, dict[str, str]]:
-    """Read the address and push it once. Returns (ipv6, errors)."""
+async def _validate(
+    hass, data: dict[str, Any], records: str
+) -> tuple[str | None, dict[str, str]]:
+    """Read the address (if needed) and update DuckDNS once."""
     errors: dict[str, str] = {}
-    try:
-        ipv6 = await async_get_wan_ipv6(
-            data[CONF_HOST], data[CONF_PORT], data[CONF_USERNAME], data[CONF_PASSWORD],
-            DEFAULT_TARGET,
-        )
-    except InvalidAuth:
-        errors["base"] = "invalid_auth"
-        return "", errors
-    except CannotConnect:
-        errors["base"] = "cannot_connect"
-        return "", errors
-    except NoIPv6:
-        errors["base"] = "no_ipv6"
-        return "", errors
-    except Exception:
-        _LOGGER.exception("Unexpected error while reading the gateway")
-        errors["base"] = "unknown"
-        return "", errors
+    ipv6: str | None = None
+    if records != RECORDS_IPV4:
+        try:
+            ipv6 = await async_get_wan_ipv6(
+                data[CONF_HOST], data[CONF_PORT], data[CONF_USERNAME],
+                data[CONF_PASSWORD], DEFAULT_TARGET,
+            )
+        except InvalidAuth:
+            errors["base"] = "invalid_auth"
+        except CannotConnect:
+            errors["base"] = "cannot_connect"
+        except NoIPv6:
+            errors["base"] = "no_ipv6"
+        except Exception:
+            _LOGGER.exception("Unexpected error while reading the gateway")
+            errors["base"] = "unknown"
+        if errors:
+            return None, errors
 
+    ipv4_keep = None
+    if records == RECORDS_IPV6:
+        first = data[CONF_DOMAINS].split(",")[0]
+        ipv4_keep = await async_resolve_ipv4(f"{first}.duckdns.org")
     try:
         await async_update_duckdns(
-            async_get_clientsession(hass), data[CONF_DOMAINS], data[CONF_DUCKDNS_TOKEN], ipv6
+            async_get_clientsession(hass),
+            data[CONF_DOMAINS],
+            data[CONF_DUCKDNS_TOKEN],
+            ipv6=ipv6,
+            ipv4=ipv4_keep,
         )
     except DuckDnsError:
         errors["base"] = "duckdns_failed"
@@ -115,11 +144,15 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
                     f"{user_input[CONF_HOST]}|{user_input[CONF_DOMAINS]}"
                 )
                 self._abort_if_unique_id_configured()
-                _, errors = await _validate(self.hass, user_input)
+                records = user_input[CONF_RECORDS]
+                _, errors = await _validate(self.hass, user_input, records)
                 if not errors:
                     first = user_input[CONF_DOMAINS].split(",")[0]
+                    data = {k: v for k, v in user_input.items() if k != CONF_RECORDS}
                     return self.async_create_entry(
-                        title=f"{first}.duckdns.org", data=user_input
+                        title=f"{first}.duckdns.org",
+                        data=data,
+                        options={CONF_RECORDS: records},
                     )
         # Refill the form after an error, but never echo the secrets back.
         keep = {
@@ -145,7 +178,8 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = {**entry.data, CONF_PASSWORD: user_input[CONF_PASSWORD]}
-            _, errors = await _validate(self.hass, data)
+            records = entry.options.get(CONF_RECORDS, DEFAULT_RECORDS)
+            _, errors = await _validate(self.hass, data, records)
             if not errors:
                 return self.async_update_reload_and_abort(entry, data=data)
         return self.async_show_form(
@@ -179,7 +213,8 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
                 if new_unique_id != entry.unique_id:
                     await self.async_set_unique_id(new_unique_id)
                     self._abort_if_unique_id_configured()
-                _, errors = await _validate(self.hass, data)
+                records = entry.options.get(CONF_RECORDS, DEFAULT_RECORDS)
+                _, errors = await _validate(self.hass, data, records)
                 if not errors:
                     first = data[CONF_DOMAINS].split(",")[0]
                     return self.async_update_reload_and_abort(
@@ -224,6 +259,9 @@ class UdmIpv6OptionsFlow(OptionsFlow):
         opts = self.config_entry.options
         schema = vol.Schema(
             {
+                vol.Required(
+                    CONF_RECORDS, default=opts.get(CONF_RECORDS, DEFAULT_RECORDS)
+                ): RECORDS_SELECTOR,
                 vol.Required(
                     CONF_SCAN_INTERVAL_MIN,
                     default=opts.get(CONF_SCAN_INTERVAL_MIN, DEFAULT_SCAN_INTERVAL_MIN),
