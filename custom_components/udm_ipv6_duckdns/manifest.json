@@ -1,6 +1,9 @@
 {
   "domain": "udm_ipv6_duckdns",
   "name": "UniFi IPv6 DuckDNS",
+  "categories": [
+    "computers_network.routers_network"
+  ],
   "codeowners": [
     "@pumabaer"
   ],
