@@ -41,8 +41,8 @@ e.g. "ppp0 – 203.0.113.25" or "eth6 – 2001:db8:…".
 | | a WAN | only the address of this WAN interface |
 | | Unchanged | the AAAA record is left as it is |
 
-Example: IPv4 from a DSL line (public IPv4) and IPv6 from Starlink (public IPv6, IPv4
-only CGNAT).
+Example: IPv4 from WAN1 (has a public IPv4) and IPv6 from WAN2 (has a public IPv6, but
+its IPv4 is only CGNAT).
 
 Private and CGNAT addresses (192.168.…, 100.64.0.0/10, DS-Lite) can't be reached from
 outside and are **never** sent. If the chosen WAN has no usable address (down, CGNAT),
@@ -159,8 +159,8 @@ Integration vom Gateway und zeigt sie mit ihrer aktuellen Adresse an, z. B.
 | | ein WAN | nur die Adresse dieses WAN-Interfaces |
 | | Unverändert | der AAAA-Eintrag bleibt, wie er ist |
 
-Beispiel: IPv4 vom DSL-Anschluss (öffentliche IPv4) und IPv6 von Starlink (öffentliche
-IPv6, IPv4 nur CGNAT).
+Beispiel: IPv4 von WAN1 (hat eine öffentliche IPv4) und IPv6 von WAN2 (hat eine
+öffentliche IPv6, aber nur eine CGNAT-IPv4).
 
 Private und CGNAT-Adressen (192.168.…, 100.64.0.0/10, DS-Lite) sind von außen nicht
 erreichbar und werden **nie** gesendet. Hat das gewählte WAN keine nutzbare Adresse
