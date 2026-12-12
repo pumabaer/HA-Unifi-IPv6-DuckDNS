@@ -40,11 +40,13 @@ from .const import (
     CONF_FORCE_HOURS,
     CONF_RECORDS,
     CONF_SCAN_INTERVAL_MIN,
+    CONF_SETTLE_SECONDS,
     CONF_TARGET,
     DEFAULT_FORCE_HOURS,
     DEFAULT_PORT,
     DEFAULT_RECORDS,
     DEFAULT_SCAN_INTERVAL_MIN,
+    DEFAULT_SETTLE_SECONDS,
     DEFAULT_TARGET,
     DEFAULT_USERNAME,
     DOMAIN,
@@ -268,6 +270,13 @@ class UdmIpv6OptionsFlow(OptionsFlow):
                 ): NumberSelector(
                     NumberSelectorConfig(min=1, max=1440, step=1, mode=NumberSelectorMode.BOX,
                                          unit_of_measurement="min")
+                ),
+                vol.Required(
+                    CONF_SETTLE_SECONDS,
+                    default=opts.get(CONF_SETTLE_SECONDS, DEFAULT_SETTLE_SECONDS),
+                ): NumberSelector(
+                    NumberSelectorConfig(min=0, max=600, step=5, mode=NumberSelectorMode.BOX,
+                                         unit_of_measurement="s")
                 ),
                 vol.Required(
                     CONF_FORCE_HOURS,

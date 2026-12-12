@@ -12,6 +12,7 @@ CONF_TARGET: Final = "target"
 CONF_SCAN_INTERVAL_MIN: Final = "scan_interval_minutes"
 CONF_FORCE_HOURS: Final = "force_update_hours"
 CONF_RECORDS: Final = "records"
+CONF_SETTLE_SECONDS: Final = "settle_seconds"
 
 RECORDS_BOTH: Final = "both"
 RECORDS_IPV4: Final = "ipv4"
@@ -26,6 +27,9 @@ DEFAULT_USERNAME: Final = "root"
 DEFAULT_TARGET: Final = "2606:4700:4700::1111"
 DEFAULT_SCAN_INTERVAL_MIN: Final = 15
 DEFAULT_FORCE_HOURS: Final = 24
+# After a changed address is seen, wait and read again before sending it, so a
+# WAN switch or new prefix has settled (otherwise the old address may be sent).
+DEFAULT_SETTLE_SECONDS: Final = 60
 
 SSH_TIMEOUT: Final = 30
 DUCKDNS_URL: Final = "https://www.duckdns.org/update"

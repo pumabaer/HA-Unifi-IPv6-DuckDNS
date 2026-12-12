@@ -11,6 +11,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNA
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -29,10 +30,12 @@ from .const import (
     CONF_FORCE_HOURS,
     CONF_RECORDS,
     CONF_SCAN_INTERVAL_MIN,
+    CONF_SETTLE_SECONDS,
     CONF_TARGET,
     DEFAULT_FORCE_HOURS,
     DEFAULT_RECORDS,
     DEFAULT_SCAN_INTERVAL_MIN,
+    DEFAULT_SETTLE_SECONDS,
     DEFAULT_TARGET,
     DOMAIN,
     RECORDS_IPV4,
@@ -81,6 +84,8 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
         self._pushed_ipv6: str | None = None
         self._force_next = True  # push once after start
         self._state = UdmIpv6Data()
+        self._candidate: tuple[str, datetime] | None = None
+        self._recheck_unsub = None
 
     @property
     def records(self) -> str:
@@ -116,6 +121,53 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
                 translation_placeholders={"error": str(err)},
             ) from err
 
+    async def async_shutdown(self) -> None:
+        if self._recheck_unsub:
+            self._recheck_unsub()
+            self._recheck_unsub = None
+        await super().async_shutdown()
+
+    def _schedule_recheck(self, seconds: int) -> None:
+        if self._recheck_unsub:
+            self._recheck_unsub()
+
+        async def _recheck(_now: datetime) -> None:
+            self._recheck_unsub = None
+            await self.async_refresh()
+
+        self._recheck_unsub = async_call_later(self.hass, seconds + 1, _recheck)
+
+    def _confirm_ipv6(self, ipv6: str, now: datetime) -> str | None:
+        """Return the address once it has been read twice, `settle` s apart.
+
+        A new address is not sent at once: SSH is asked again after the
+        settle time, and only an address that is still the same is sent.
+        Right after a WAN switch or prefix change the gateway can briefly
+        report the old address.
+        """
+        settle = int(
+            self.config_entry.options.get(CONF_SETTLE_SECONDS, DEFAULT_SETTLE_SECONDS)
+        )
+        if not settle or ipv6 == self._pushed_ipv6:
+            self._candidate = None
+            return ipv6
+        if self._candidate and self._candidate[0] == ipv6:
+            if now - self._candidate[1] >= timedelta(seconds=settle):
+                self._candidate = None
+                return ipv6
+            self._schedule_recheck(
+                max(1, settle - int((now - self._candidate[1]).total_seconds()))
+            )
+            return None
+        _LOGGER.info(
+            "WAN IPv6 now %s, reading again in %s s before sending it to DuckDNS",
+            ipv6,
+            settle,
+        )
+        self._candidate = (ipv6, now)
+        self._schedule_recheck(settle)
+        return None
+
     async def _async_update_data(self) -> UdmIpv6Data:
         data = self.config_entry.data
         state = self._state
@@ -123,26 +175,31 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
         records = self.records
 
         ipv6: str | None = None
+        confirmed: str | None = None
         if records != RECORDS_IPV4:
             ipv6 = await self._async_read_ipv6()
             if state.ipv6 and state.ipv6 != ipv6:
                 _LOGGER.info("WAN IPv6 changed from %s to %s", state.ipv6, ipv6)
+            confirmed = self._confirm_ipv6(ipv6, now)
         state.ipv6 = ipv6
         state.last_check = now
 
         if records == RECORDS_IPV6:
-            # Only the AAAA record: contact DuckDNS when the address changed.
-            due = self._force_next or ipv6 != self._pushed_ipv6
+            # Only the AAAA record: contact DuckDNS when a confirmed address
+            # differs from the one sent last, or when forced.
+            due = confirmed is not None and (
+                self._force_next
+                or confirmed != self._pushed_ipv6
+                or (
+                    self._force_interval is not None
+                    and state.duckdns_last_update is not None
+                    and now - state.duckdns_last_update >= self._force_interval
+                )
+            )
         else:
             # The public IPv4 is only known to DuckDNS (auto-detection), so a
-            # change can only be noticed by asking every time.
-            due = True
-        if (
-            not due
-            and self._force_interval
-            and state.duckdns_last_update
-            and now - state.duckdns_last_update >= self._force_interval
-        ):
+            # change can only be noticed by asking every time. An IPv6 that is
+            # not confirmed yet is left out, so the AAAA record stays as it is.
             due = True
 
         if due:
@@ -160,7 +217,7 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
                     self._session,
                     data[CONF_DOMAINS],
                     data[CONF_DUCKDNS_TOKEN],
-                    ipv6=ipv6,
+                    ipv6=confirmed,
                     ipv4=ipv4_keep,
                 )
             except DuckDnsError as err:
@@ -172,8 +229,11 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
                     _LOGGER.info(
                         "DuckDNS updated: IPv4 %s, IPv6 %s", result.ipv4, result.ipv6
                     )
-                self._pushed_ipv6 = ipv6
-                self._force_next = False
+                if confirmed is not None:
+                    self._pushed_ipv6 = confirmed
+                    self._force_next = False
+                elif records == RECORDS_IPV4:
+                    self._force_next = False
                 state.duckdns_ok = True
                 state.duckdns_error = None
                 state.duckdns_ipv4 = result.ipv4

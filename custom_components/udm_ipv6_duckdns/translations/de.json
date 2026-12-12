@@ -66,13 +66,15 @@
           "scan_interval_minutes": "Prüfen alle",
           "force_update_hours": "Spätestens zu DuckDNS senden alle",
           "target": "Abfrage-Adresse",
-          "records": "Was übertragen wird"
+          "records": "Was übertragen wird",
+          "settle_seconds": "Wartezeit vor dem Senden einer neuen IPv6"
         },
         "data_description": {
           "scan_interval_minutes": "Wie oft das Gateway nach seiner Adresse gefragt wird. DuckDNS wird nur kontaktiert, wenn sich die Adresse geändert hat.",
           "force_update_hours": "Nach so vielen Stunden die Adresse auch ohne Änderung erneut an DuckDNS senden. 0 = nur bei Änderung.",
           "target": "Beliebige globale IPv6-Adresse. Das Gateway wird nur gefragt, welche Absenderadresse es dafür nehmen würde.",
-          "records": "IPv4 + IPv6, nur IPv4 oder nur IPv6. Die IPv4 erkennt DuckDNS selbst (die öffentliche IPv4, von der die Anfrage kommt)."
+          "records": "IPv4 + IPv6, nur IPv4 oder nur IPv6. Die IPv4 erkennt DuckDNS selbst (die öffentliche IPv4, von der die Anfrage kommt).",
+          "settle_seconds": "Meldet das Gateway eine geänderte IPv6, so lange warten, erneut auslesen und erst dann an DuckDNS senden. Verhindert, dass eine Adresse übertragen wird, die sich gleich wieder ändert (z. B. direkt nach einem WAN-Wechsel). 0 = sofort senden."
         }
       }
     }

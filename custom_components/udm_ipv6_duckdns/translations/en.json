@@ -66,13 +66,15 @@
           "scan_interval_minutes": "Check every",
           "force_update_hours": "Send to DuckDNS at least every",
           "target": "Lookup address",
-          "records": "Records to update"
+          "records": "Records to update",
+          "settle_seconds": "Wait before sending a new IPv6"
         },
         "data_description": {
           "scan_interval_minutes": "How often the gateway is asked for its address. DuckDNS is only contacted when the address changed.",
           "force_update_hours": "Send the address to DuckDNS again after this many hours even without a change. 0 = only on change.",
           "target": "Any global IPv6 address. The gateway is only asked which source address it would use to reach it.",
-          "records": "IPv4 + IPv6, only IPv4 or only IPv6. The IPv4 address is detected by DuckDNS itself (the public IPv4 the request comes from)."
+          "records": "IPv4 + IPv6, only IPv4 or only IPv6. The IPv4 address is detected by DuckDNS itself (the public IPv4 the request comes from).",
+          "settle_seconds": "When the gateway reports a changed IPv6, wait this long, read it again and only then send it to DuckDNS. Prevents sending an address that is about to change again (e.g. right after a WAN switch). 0 = send immediately."
         }
       }
     }

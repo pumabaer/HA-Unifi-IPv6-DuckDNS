@@ -17,7 +17,11 @@ sie nicht, deshalb fragt diese Integration das Gateway direkt.
    führt `ip -6 route get 2606:4700:4700::1111` aus. Die Antwort enthält hinter `src` die
    globale IPv6-Adresse, die das Gateway gerade ins Internet nutzt – also die des aktiven
    WAN (auch nach einem Failover).
-2. Je nach Einstellung **„Was übertragen wird“** geht an DuckDNS:
+2. Eine **neue** IPv6 wird nicht sofort gesendet: Die Integration wartet (Standard
+   60 s, einstellbar), fragt das Gateway erneut und sendet nur, wenn dann dieselbe
+   Adresse kommt. Direkt nach einem WAN-Wechsel oder neuen Präfix meldet das Gateway
+   sonst manchmal noch die alte Adresse.
+3. Je nach Einstellung **„Was übertragen wird“** geht an DuckDNS:
    - **IPv4 und IPv6** (Standard): die IPv6 vom Gateway; die IPv4 erkennt DuckDNS selbst
      an der Anfrage. Da sich eine IPv4-Änderung nur so feststellen lässt, wird DuckDNS bei
      jeder Prüfung kontaktiert.
@@ -66,7 +70,8 @@ sofort geprüft, dass SSH und Token stimmen. Passwort und Token liegen in der
 Konfiguration der Integration, nicht in Automationen oder YAML-Dateien, und werden im
 Diagnose-Download ausgeblendet.
 
-Optionen (Zahnrad an der Integration): was übertragen wird, Prüfintervall, Mindestintervall für DuckDNS,
+Optionen (Zahnrad an der Integration): was übertragen wird, Wartezeit vor dem Senden,
+Prüfintervall, Mindestintervall für DuckDNS,
 Abfrage-Adresse.
 
 Gateway-Zugang, DuckDNS-Domain(s) und Token lassen sich später über
