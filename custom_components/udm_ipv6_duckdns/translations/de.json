@@ -25,6 +25,21 @@
         "data": {
           "password": "SSH-Passwort"
         }
+      },
+      "reconfigure": {
+        "title": "Einstellungen ändern",
+        "description": "Gateway-Zugang oder DuckDNS-Domain(s) ändern. Passwort und Token leer lassen, um die gespeicherten zu behalten. Die neuen Einstellungen werden geprüft, indem die Adresse einmal gelesen und an DuckDNS gesendet wird.",
+        "data": {
+          "host": "Adresse des Gateways",
+          "port": "SSH-Port",
+          "username": "SSH-Benutzer",
+          "password": "Neues SSH-Passwort (optional)",
+          "domains": "DuckDNS-Domain(s)",
+          "duckdns_token": "Neuer DuckDNS-Token (optional)"
+        },
+        "data_description": {
+          "domains": "Nur der Name, z. B. meinhaus. Mehrere Namen mit Komma trennen."
+        }
       }
     },
     "error": {
@@ -37,7 +52,8 @@
     },
     "abort": {
       "already_configured": "Dieses Gateway mit dieser Domain ist schon eingerichtet.",
-      "reauth_successful": "Das neue Passwort funktioniert."
+      "reauth_successful": "Das neue Passwort funktioniert.",
+      "reconfigure_successful": "Die Einstellungen wurden geändert."
     }
   },
   "options": {
@@ -62,21 +78,29 @@
       "wan_ipv6": {
         "name": "WAN IPv6",
         "state_attributes": {
-          "last_check": { "name": "Letzte Prüfung" }
+          "last_check": {
+            "name": "Letzte Prüfung"
+          }
         }
       },
-      "duckdns_last_update": { "name": "Letzte DuckDNS-Aktualisierung" }
+      "duckdns_last_update": {
+        "name": "Letzte DuckDNS-Aktualisierung"
+      }
     },
     "binary_sensor": {
       "problem": {
         "name": "Problem",
         "state_attributes": {
-          "error": { "name": "Fehler" }
+          "error": {
+            "name": "Fehler"
+          }
         }
       }
     },
     "button": {
-      "force_update": { "name": "DuckDNS jetzt aktualisieren" }
+      "force_update": {
+        "name": "DuckDNS jetzt aktualisieren"
+      }
     }
   },
   "exceptions": {

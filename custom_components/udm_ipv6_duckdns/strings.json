@@ -25,6 +25,21 @@
         "data": {
           "password": "SSH password"
         }
+      },
+      "reconfigure": {
+        "title": "Change settings",
+        "description": "Change the gateway login or the DuckDNS domain(s). Leave password and token empty to keep the stored ones. The new settings are checked by reading the address and sending it to DuckDNS once.",
+        "data": {
+          "host": "Gateway address",
+          "port": "SSH port",
+          "username": "SSH user",
+          "password": "New SSH password (optional)",
+          "domains": "DuckDNS domain(s)",
+          "duckdns_token": "New DuckDNS token (optional)"
+        },
+        "data_description": {
+          "domains": "Only the name, e.g. myhome. Several names separated by commas."
+        }
       }
     },
     "error": {
@@ -37,7 +52,8 @@
     },
     "abort": {
       "already_configured": "This gateway and domain are already set up.",
-      "reauth_successful": "The new password works."
+      "reauth_successful": "The new password works.",
+      "reconfigure_successful": "The settings were changed."
     }
   },
   "options": {
@@ -62,21 +78,29 @@
       "wan_ipv6": {
         "name": "WAN IPv6",
         "state_attributes": {
-          "last_check": { "name": "Last check" }
+          "last_check": {
+            "name": "Last check"
+          }
         }
       },
-      "duckdns_last_update": { "name": "Last DuckDNS update" }
+      "duckdns_last_update": {
+        "name": "Last DuckDNS update"
+      }
     },
     "binary_sensor": {
       "problem": {
         "name": "Problem",
         "state_attributes": {
-          "error": { "name": "Error" }
+          "error": {
+            "name": "Error"
+          }
         }
       }
     },
     "button": {
-      "force_update": { "name": "Update DuckDNS now" }
+      "force_update": {
+        "name": "Update DuckDNS now"
+      }
     }
   },
   "exceptions": {

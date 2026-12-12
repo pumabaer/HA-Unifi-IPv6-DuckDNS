@@ -61,6 +61,10 @@ Diagnose-Download ausgeblendet.
 Optionen (Zahnrad an der Integration): Prüfintervall, Mindestintervall für DuckDNS,
 Abfrage-Adresse.
 
+Gateway-Zugang, DuckDNS-Domain(s) und Token lassen sich später über
+*⋮ → Neu konfigurieren* an der Integration ändern. Passwort und Token können dabei leer
+bleiben, dann gelten die gespeicherten weiter.
+
 ## Hinweise
 
 - Der SSH-Host-Schlüssel wird nicht geprüft (wie bei der Integration *SSH Command* mit

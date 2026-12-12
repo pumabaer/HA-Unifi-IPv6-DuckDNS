@@ -155,6 +155,57 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change gateway login, DuckDNS domain(s) or token afterwards.
+
+        Password and token may be left empty to keep the stored ones.
+        """
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**entry.data, **user_input}
+            if not user_input.get(CONF_PASSWORD):
+                data[CONF_PASSWORD] = entry.data[CONF_PASSWORD]
+            if not user_input.get(CONF_DUCKDNS_TOKEN):
+                data[CONF_DUCKDNS_TOKEN] = entry.data[CONF_DUCKDNS_TOKEN]
+            data[CONF_DOMAINS] = normalize_domains(data[CONF_DOMAINS])
+
+            if not data[CONF_DOMAINS]:
+                errors[CONF_DOMAINS] = "no_domain"
+            else:
+                new_unique_id = f"{data[CONF_HOST]}|{data[CONF_DOMAINS]}"
+                if new_unique_id != entry.unique_id:
+                    await self.async_set_unique_id(new_unique_id)
+                    self._abort_if_unique_id_configured()
+                _, errors = await _validate(self.hass, data)
+                if not errors:
+                    first = data[CONF_DOMAINS].split(",")[0]
+                    return self.async_update_reload_and_abort(
+                        entry,
+                        unique_id=new_unique_id,
+                        title=f"{first}.duckdns.org",
+                        data=data,
+                    )
+
+        current = {**entry.data, **(user_input or {})}
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST, default=current[CONF_HOST]): str,
+                vol.Required(CONF_PORT, default=current[CONF_PORT]): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=65535)
+                ),
+                vol.Required(CONF_USERNAME, default=current[CONF_USERNAME]): str,
+                vol.Optional(CONF_PASSWORD): PASSWORD_SELECTOR,
+                vol.Required(CONF_DOMAINS, default=current[CONF_DOMAINS]): str,
+                vol.Optional(CONF_DUCKDNS_TOKEN): PASSWORD_SELECTOR,
+            }
+        )
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=schema, errors=errors
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry) -> OptionsFlow:
