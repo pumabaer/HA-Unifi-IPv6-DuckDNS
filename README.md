@@ -1,5 +1,7 @@
 # UniFi IPv6 → DuckDNS
 
+<img src="images/logo@2x.png" alt="IPv6 → DuckDNS" height="80">
+
 Home-Assistant-Integration, die die öffentliche **IPv6-Adresse eines UniFi-Gateways**
 (UDM, UDM Pro / Pro Max, UXG, UCG …) per SSH ausliest und sie als **AAAA-Eintrag bei
 DuckDNS** aktuell hält.
