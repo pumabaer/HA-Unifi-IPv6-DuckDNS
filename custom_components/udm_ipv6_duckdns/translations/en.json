@@ -1,0 +1,90 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "UniFi gateway and DuckDNS",
+        "description": "Home Assistant logs into the gateway via SSH, reads its public IPv6 address and writes it to DuckDNS as an AAAA record.",
+        "data": {
+          "host": "Gateway address",
+          "port": "SSH port",
+          "username": "SSH user",
+          "password": "SSH password",
+          "domains": "DuckDNS domain(s)",
+          "duckdns_token": "DuckDNS token"
+        },
+        "data_description": {
+          "host": "IP address of the UDM / UXG / UCG, e.g. 192.168.1.1",
+          "username": "On UniFi OS this is usually root. The SSH password is set in the UniFi console under Settings → Control Plane → Console → SSH.",
+          "domains": "Only the name, e.g. myhome (myhome.duckdns.org also works). Several names separated by commas.",
+          "duckdns_token": "The token shown on duckdns.org after login."
+        }
+      },
+      "reauth_confirm": {
+        "title": "SSH login failed",
+        "description": "The gateway {host} refused the SSH password. Enter the current one.",
+        "data": {
+          "password": "SSH password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The gateway cannot be reached via SSH. Check address, port and that SSH is enabled.",
+      "invalid_auth": "SSH user or password is wrong.",
+      "no_ipv6": "The gateway has no global IPv6 address (no IPv6 from the provider, or IPv6 disabled on the WAN).",
+      "duckdns_failed": "DuckDNS refused the update. Check domain and token.",
+      "no_domain": "Enter at least one DuckDNS domain.",
+      "unknown": "Unexpected error, see the log."
+    },
+    "abort": {
+      "already_configured": "This gateway and domain are already set up.",
+      "reauth_successful": "The new password works."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "scan_interval_minutes": "Check every",
+          "force_update_hours": "Send to DuckDNS at least every",
+          "target": "Lookup address"
+        },
+        "data_description": {
+          "scan_interval_minutes": "How often the gateway is asked for its address. DuckDNS is only contacted when the address changed.",
+          "force_update_hours": "Send the address to DuckDNS again after this many hours even without a change. 0 = only on change.",
+          "target": "Any global IPv6 address. The gateway is only asked which source address it would use to reach it."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "wan_ipv6": {
+        "name": "WAN IPv6",
+        "state_attributes": {
+          "last_check": { "name": "Last check" }
+        }
+      },
+      "duckdns_last_update": { "name": "Last DuckDNS update" }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem",
+        "state_attributes": {
+          "error": { "name": "Error" }
+        }
+      }
+    },
+    "button": {
+      "force_update": { "name": "Update DuckDNS now" }
+    }
+  },
+  "exceptions": {
+    "invalid_auth": {
+      "message": "The gateway refused the SSH login."
+    },
+    "read_failed": {
+      "message": "Could not read the IPv6 address from the gateway: {error}"
+    }
+  }
+}

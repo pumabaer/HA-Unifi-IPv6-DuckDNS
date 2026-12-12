@@ -1,0 +1,113 @@
+"""Talking to the UniFi gateway (SSH) and to DuckDNS (HTTPS)."""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import re
+import shlex
+
+import aiohttp
+import asyncssh
+
+from .const import DUCKDNS_TIMEOUT, DUCKDNS_URL, SSH_TIMEOUT
+
+_LOGGER = logging.getLogger(__name__)
+
+_SRC_RE = re.compile(r"\bsrc\s+([0-9a-fA-F:]+)")
+
+
+class UdmError(Exception):
+    """Base error."""
+
+
+class CannotConnect(UdmError):
+    """The gateway could not be reached via SSH."""
+
+
+class InvalidAuth(UdmError):
+    """SSH login was refused."""
+
+
+class NoIPv6(UdmError):
+    """The gateway has no usable global IPv6 address."""
+
+
+class DuckDnsError(UdmError):
+    """DuckDNS refused the update."""
+
+
+def normalize_domains(raw: str) -> str:
+    """Turn 'foo.duckdns.org, bar' into 'foo,bar' (what DuckDNS expects)."""
+    parts = []
+    for item in re.split(r"[,\s]+", raw.strip()):
+        item = item.strip().lower()
+        if not item:
+            continue
+        if item.endswith(".duckdns.org"):
+            item = item[: -len(".duckdns.org")]
+        parts.append(item)
+    return ",".join(parts)
+
+
+def parse_source_address(output: str) -> str:
+    """Extract the global IPv6 source address from `ip -6 route get` output."""
+    match = _SRC_RE.search(output)
+    if not match:
+        raise NoIPv6("no 'src' address in route lookup output")
+    try:
+        address = ipaddress.IPv6Address(match.group(1))
+    except ValueError as err:
+        raise NoIPv6(f"not a valid IPv6 address: {match.group(1)}") from err
+    if not address.is_global:
+        raise NoIPv6(f"source address {address} is not a global address")
+    return str(address)
+
+
+async def async_get_wan_ipv6(
+    host: str, port: int, username: str, password: str, target: str
+) -> str:
+    """Log into the gateway and ask which IPv6 source address it uses."""
+    command = f"ip -6 route get {shlex.quote(target)}"
+    try:
+        async with asyncio.timeout(SSH_TIMEOUT):
+            async with asyncssh.connect(
+                host,
+                port=port,
+                username=username,
+                password=password,
+                known_hosts=None,
+                client_keys=None,
+            ) as conn:
+                result = await conn.run(command, check=False)
+    except asyncssh.PermissionDenied as err:
+        raise InvalidAuth(str(err)) from err
+    except (OSError, asyncssh.Error, TimeoutError) as err:
+        raise CannotConnect(f"{type(err).__name__}: {err}") from err
+
+    output = str(result.stdout or "")
+    if result.exit_status != 0:
+        stderr = str(result.stderr or "").strip()
+        raise NoIPv6(f"'{command}' exited with {result.exit_status}: {stderr}")
+    return parse_source_address(output)
+
+
+async def async_update_duckdns(
+    session: aiohttp.ClientSession, domains: str, token: str, ipv6: str
+) -> str:
+    """Send the AAAA record to DuckDNS. Returns DuckDNS's answer."""
+    params = {"domains": domains, "token": token, "ipv6": ipv6, "verbose": "true"}
+    try:
+        async with asyncio.timeout(DUCKDNS_TIMEOUT):
+            async with session.get(DUCKDNS_URL, params=params) as resp:
+                text = (await resp.text()).strip()
+                status = resp.status
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise DuckDnsError(f"request failed: {type(err).__name__}") from err
+
+    first_line = text.splitlines()[0] if text else ""
+    if status != 200 or first_line != "OK":
+        # Never log the token: only status and the first line of the answer.
+        raise DuckDnsError(f"DuckDNS answered HTTP {status}: {first_line or 'empty'}")
+    return text

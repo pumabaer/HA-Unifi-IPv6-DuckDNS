@@ -1,0 +1,12 @@
+{
+  "domain": "udm_ipv6_duckdns",
+  "name": "UniFi IPv6 DuckDNS",
+  "codeowners": ["@pumabaer"],
+  "config_flow": true,
+  "documentation": "https://github.com/pumabaer/ha-udm-ipv6-duckdns",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/pumabaer/ha-udm-ipv6-duckdns/issues",
+  "requirements": ["asyncssh>=2.14.0"],
+  "version": "0.1.0"
+}
