@@ -3,22 +3,20 @@
     "step": {
       "user": {
         "title": "UniFi-Gateway und DuckDNS",
-        "description": "Home Assistant meldet sich per SSH am Gateway an, liest dessen öffentliche IPv6-Adresse aus und schreibt sie als AAAA-Eintrag zu DuckDNS.",
+        "description": "Home Assistant meldet sich per SSH am Gateway an und liest seine WAN-Adressen. Im nächsten Schritt wählst du, welche Adresse von welchem WAN zu DuckDNS geht.",
         "data": {
           "host": "Adresse des Gateways",
           "port": "SSH-Port",
           "username": "SSH-Benutzer",
           "password": "SSH-Passwort",
           "domains": "DuckDNS-Domain(s)",
-          "duckdns_token": "DuckDNS-Token",
-          "records": "Was übertragen wird"
+          "duckdns_token": "DuckDNS-Token"
         },
         "data_description": {
           "host": "IP-Adresse der UDM / UXG / UCG, z. B. 192.168.1.1",
           "username": "Bei UniFi OS meist root. Das SSH-Passwort wird in der UniFi-Konsole unter Einstellungen → Control Plane → Konsole → SSH gesetzt.",
           "domains": "Nur der Name, z. B. meinhaus (meinhaus.duckdns.org geht auch). Mehrere Namen mit Komma trennen.",
-          "duckdns_token": "Der Token, der nach dem Login auf duckdns.org angezeigt wird.",
-          "records": "IPv4 + IPv6, nur IPv4 oder nur IPv6. Die IPv4 erkennt DuckDNS selbst (die öffentliche IPv4, von der die Anfrage kommt)."
+          "duckdns_token": "Der Token, der nach dem Login auf duckdns.org angezeigt wird."
         }
       },
       "reauth_confirm": {
@@ -42,15 +40,30 @@
         "data_description": {
           "domains": "Nur der Name, z. B. meinhaus. Mehrere Namen mit Komma trennen."
         }
+      },
+      "sources": {
+        "title": "Was zu DuckDNS geht",
+        "description": "In der Liste stehen die WAN-Interfaces, die das Gateway meldet, mit ihrer aktuellen Adresse. Mit privat/CGNAT markierte Adressen sind von außen nicht erreichbar und werden nicht gesendet. Die Auswahl wird einmal geprüft: Adressen lesen und an DuckDNS senden.",
+        "data": {
+          "ipv4_source": "IPv4 (A-Eintrag)",
+          "ipv6_source": "IPv6 (AAAA-Eintrag)"
+        },
+        "data_description": {
+          "ipv4_source": "Automatisch: DuckDNS nimmt die öffentliche IPv4, von der die Anfrage kommt. Ein WAN: dessen öffentliche IPv4, vom Gateway gelesen. Unverändert: der A-Eintrag bleibt, wie er ist.",
+          "ipv6_source": "Aktives WAN: die Adresse, die das Gateway gerade ins Internet nutzt (folgt einem Failover). Ein WAN: nur die Adresse dieses WAN. Unverändert: der AAAA-Eintrag bleibt, wie er ist."
+        }
       }
     },
     "error": {
       "cannot_connect": "Das Gateway ist per SSH nicht erreichbar. Adresse, Port und ob SSH aktiviert ist prüfen.",
       "invalid_auth": "SSH-Benutzer oder Passwort falsch.",
-      "no_ipv6": "Das Gateway hat keine globale IPv6-Adresse (kein IPv6 vom Anbieter oder IPv6 am WAN deaktiviert).",
+      "no_ipv6": "Keine nutzbare öffentliche IPv6 am gewählten WAN (kein IPv6 vom Anbieter, WAN ausgefallen oder IPv6 deaktiviert).",
       "duckdns_failed": "DuckDNS hat die Aktualisierung abgelehnt. Domain und Token prüfen.",
       "no_domain": "Mindestens eine DuckDNS-Domain eingeben.",
-      "unknown": "Unerwarteter Fehler, siehe Log."
+      "unknown": "Unerwarteter Fehler, siehe Log.",
+      "no_ipv4": "Das gewählte WAN hat gerade keine IPv4-Adresse (WAN ausgefallen?).",
+      "ipv4_not_public": "Die IPv4 des gewählten WAN ist nicht öffentlich (private Adresse oder CGNAT, z. B. Starlink, LTE, DS-Lite). Sie ist von außen nicht erreichbar und wird deshalb nicht gesendet.",
+      "nothing_selected": "Mindestens eine Adresse zum Senden auswählen."
     },
     "abort": {
       "already_configured": "Dieses Gateway mit dieser Domain ist schon eingerichtet.",
@@ -63,20 +76,33 @@
       "init": {
         "title": "Optionen",
         "data": {
+          "ipv4_source": "IPv4 (A-Eintrag)",
+          "ipv6_source": "IPv6 (AAAA-Eintrag)",
           "scan_interval_minutes": "Prüfen alle",
           "force_update_hours": "Spätestens zu DuckDNS senden alle",
           "target": "Abfrage-Adresse",
-          "records": "Was übertragen wird",
-          "settle_seconds": "Wartezeit vor dem Senden einer neuen IPv6"
+          "settle_seconds": "Wartezeit vor dem Senden einer neuen Adresse"
         },
         "data_description": {
-          "scan_interval_minutes": "Wie oft das Gateway nach seiner Adresse gefragt wird. DuckDNS wird nur kontaktiert, wenn sich die Adresse geändert hat.",
+          "ipv4_source": "Welche IPv4 zu DuckDNS geht. Hat das gewählte WAN keine öffentliche IPv4, bleibt der A-Eintrag unverändert und der Problem-Sensor geht an.",
+          "ipv6_source": "Welche IPv6 zu DuckDNS geht. Hat das gewählte WAN keine IPv6, bleibt der AAAA-Eintrag unverändert und der Problem-Sensor geht an.",
+          "scan_interval_minutes": "Wie oft das Gateway nach seinen Adressen gefragt wird. Bei IPv4 „Automatisch“ wird DuckDNS jedes Mal kontaktiert (nur DuckDNS sieht eine Änderung der IPv4), sonst nur, wenn sich eine Adresse geändert hat.",
           "force_update_hours": "Nach so vielen Stunden die Adresse auch ohne Änderung erneut an DuckDNS senden. 0 = nur bei Änderung.",
-          "target": "Beliebige globale IPv6-Adresse. Das Gateway wird nur gefragt, welche Absenderadresse es dafür nehmen würde.",
-          "records": "IPv4 + IPv6, nur IPv4 oder nur IPv6. Die IPv4 erkennt DuckDNS selbst (die öffentliche IPv4, von der die Anfrage kommt).",
-          "settle_seconds": "Meldet das Gateway eine geänderte IPv6, so lange warten, erneut auslesen und erst dann an DuckDNS senden. Verhindert, dass eine Adresse übertragen wird, die sich gleich wieder ändert (z. B. direkt nach einem WAN-Wechsel). 0 = sofort senden."
+          "target": "Beliebige globale IPv6-Adresse. Das Gateway wird nur gefragt, welche Absenderadresse es dafür nehmen würde. Wird nur bei IPv6 „Aktives WAN“ verwendet.",
+          "settle_seconds": "Meldet das Gateway eine geänderte Adresse, so lange warten, erneut auslesen und erst dann an DuckDNS senden. Verhindert, dass eine Adresse übertragen wird, die sich gleich wieder ändert (z. B. direkt nach einem WAN-Wechsel). 0 = sofort senden."
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Das Gateway ist per SSH nicht erreichbar. Adresse, Port und ob SSH aktiviert ist prüfen.",
+      "invalid_auth": "SSH-Benutzer oder Passwort falsch.",
+      "no_ipv6": "Keine nutzbare öffentliche IPv6 am gewählten WAN (kein IPv6 vom Anbieter, WAN ausgefallen oder IPv6 deaktiviert).",
+      "duckdns_failed": "DuckDNS hat die Aktualisierung abgelehnt. Domain und Token prüfen.",
+      "no_domain": "Mindestens eine DuckDNS-Domain eingeben.",
+      "unknown": "Unerwarteter Fehler, siehe Log.",
+      "no_ipv4": "Das gewählte WAN hat gerade keine IPv4-Adresse (WAN ausgefallen?).",
+      "ipv4_not_public": "Die IPv4 des gewählten WAN ist nicht öffentlich (private Adresse oder CGNAT, z. B. Starlink, LTE, DS-Lite). Sie ist von außen nicht erreichbar und wird deshalb nicht gesendet.",
+      "nothing_selected": "Mindestens eine Adresse zum Senden auswählen."
     }
   },
   "entity": {
@@ -94,6 +120,9 @@
       },
       "duckdns_ipv4": {
         "name": "DuckDNS IPv4"
+      },
+      "wan_ipv4": {
+        "name": "WAN IPv4"
       }
     },
     "binary_sensor": {
@@ -117,15 +146,20 @@
       "message": "Das Gateway hat die SSH-Anmeldung abgelehnt."
     },
     "read_failed": {
-      "message": "Die IPv6-Adresse konnte nicht vom Gateway gelesen werden: {error}"
+      "message": "Das Gateway konnte nicht gelesen werden: {error}"
     }
   },
   "selector": {
-    "records": {
+    "ipv4_source": {
       "options": {
-        "both": "IPv4 und IPv6",
-        "ipv4": "Nur IPv4 (IPv6-Eintrag bleibt unverändert)",
-        "ipv6": "Nur IPv6 (IPv4-Eintrag bleibt unverändert)"
+        "auto": "Automatisch (erkennt DuckDNS)",
+        "off": "Unverändert (A-Eintrag wird nicht angefasst)"
+      }
+    },
+    "ipv6_source": {
+      "options": {
+        "active": "Aktives WAN",
+        "off": "Unverändert (AAAA-Eintrag wird nicht angefasst)"
       }
     }
   }

@@ -14,11 +14,20 @@ CONF_FORCE_HOURS: Final = "force_update_hours"
 CONF_RECORDS: Final = "records"
 CONF_SETTLE_SECONDS: Final = "settle_seconds"
 
-RECORDS_BOTH: Final = "both"
+# Before 2026.12.4: "both" (default), "ipv4" or "ipv6". Only read for old entries.
 RECORDS_IPV4: Final = "ipv4"
 RECORDS_IPV6: Final = "ipv6"
-RECORDS_OPTIONS: Final = [RECORDS_BOTH, RECORDS_IPV4, RECORDS_IPV6]
-DEFAULT_RECORDS: Final = RECORDS_BOTH
+
+# Since 2026.12.4 the "records" option is replaced by one source per address
+# family. Old entries without these keys are read via get_sources().
+CONF_IPV4_SOURCE: Final = "ipv4_source"
+CONF_IPV6_SOURCE: Final = "ipv6_source"
+SRC_OFF: Final = "off"  # record is left unchanged
+SRC_AUTO: Final = "auto"  # IPv4: DuckDNS detects it from the request
+SRC_ACTIVE: Final = "active"  # IPv6: address of the WAN currently in use
+IFACE_PREFIX: Final = "iface:"  # "iface:eth8" = address of this WAN interface
+DEFAULT_IPV4_SOURCE: Final = SRC_AUTO
+DEFAULT_IPV6_SOURCE: Final = SRC_ACTIVE
 
 DEFAULT_PORT: Final = 22
 DEFAULT_USERNAME: Final = "root"

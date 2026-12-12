@@ -1,4 +1,4 @@
-"""Problem sensor: on when the gateway can't be read or DuckDNS refuses."""
+"""Problem sensor: on when an address can't be read or DuckDNS refuses."""
 
 from __future__ import annotations
 
@@ -40,11 +40,14 @@ class ProblemSensor(UdmIpv6Entity, BinarySensorEntity):
     def is_on(self) -> bool:
         if not self.coordinator.last_update_success:
             return True
-        return self.coordinator.data.duckdns_ok is False
+        data = self.coordinator.data
+        return data.read_error is not None or data.duckdns_ok is False
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         if not self.coordinator.last_update_success:
             err = self.coordinator.last_exception
             return {"error": str(err) if err else "gateway not readable"}
-        return {"error": self.coordinator.data.duckdns_error}
+        data = self.coordinator.data
+        errors = [e for e in (data.read_error, data.duckdns_error) if e]
+        return {"error": "; ".join(errors) or None}
