@@ -8,10 +8,10 @@
     "@pumabaer"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/pumabaer/ha-udm-ipv6-duckdns",
+  "documentation": "https://github.com/pumabaer/HA-Unifi-IPv6-DuckDNS",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/pumabaer/ha-udm-ipv6-duckdns/issues",
+  "issue_tracker": "https://github.com/pumabaer/HA-Unifi-IPv6-DuckDNS/issues",
   "requirements": [
     "paramiko>=3.4.0"
   ],
