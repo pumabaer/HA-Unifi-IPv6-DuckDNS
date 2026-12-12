@@ -75,3 +75,11 @@ bleiben, dann gelten die gespeicherten weiter.
 - Nach einem UniFi-Firmware-Update kann das SSH-Passwort zurückgesetzt sein. Dann meldet
   Home Assistant eine erneute Anmeldung (*Reparaturen*), und das neue Passwort wird
   einfach dort eingegeben.
+
+## Versionen
+
+Die Versionsnummer folgt dem Schema von Home Assistant: **Jahr.Monat.Patch**,
+z. B. `2026.12.0` für die erste Version im Dezember 2026 und `2026.12.1` für eine
+Korrektur im selben Monat. Jede Version ist ein GitHub-Release; die Änderungen stehen
+in den Release-Notizen.
+
