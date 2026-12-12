@@ -1,4 +1,4 @@
-"""Config flow: gateway login, DuckDNS domain and token, options."""
+"""Config flow: gateway login, DuckDNS domain and token, address sources."""
 
 from __future__ import annotations
 
@@ -10,12 +10,13 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -25,46 +26,50 @@ from homeassistant.helpers.selector import (
 )
 
 from .api import (
+    FAMILY_V4,
+    FAMILY_V6,
     CannotConnect,
     DuckDnsError,
+    IfAddr,
     InvalidAuth,
-    NoIPv6,
-    async_get_wan_ipv6,
+    async_read_gateway,
+    async_read_sources,
     async_resolve_ipv4,
     async_update_duckdns,
+    get_sources,
+    iface_of,
     normalize_domains,
+    wan_candidates,
 )
 from .const import (
     CONF_DOMAINS,
     CONF_DUCKDNS_TOKEN,
     CONF_FORCE_HOURS,
-    CONF_RECORDS,
+    CONF_IPV4_SOURCE,
+    CONF_IPV6_SOURCE,
     CONF_SCAN_INTERVAL_MIN,
     CONF_SETTLE_SECONDS,
     CONF_TARGET,
     DEFAULT_FORCE_HOURS,
+    DEFAULT_IPV4_SOURCE,
+    DEFAULT_IPV6_SOURCE,
     DEFAULT_PORT,
-    DEFAULT_RECORDS,
     DEFAULT_SCAN_INTERVAL_MIN,
     DEFAULT_SETTLE_SECONDS,
     DEFAULT_TARGET,
     DEFAULT_USERNAME,
     DOMAIN,
-    RECORDS_IPV4,
-    RECORDS_IPV6,
-    RECORDS_OPTIONS,
+    IFACE_PREFIX,
+    SRC_ACTIVE,
+    SRC_AUTO,
+    SRC_OFF,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
-RECORDS_SELECTOR = SelectSelector(
-    SelectSelectorConfig(
-        options=RECORDS_OPTIONS,
-        translation_key=CONF_RECORDS,
-        mode=SelectSelectorMode.LIST,
-    )
-)
+
+Interfaces = dict[str, dict[str, list[IfAddr]]]
 
 
 def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -80,52 +85,108 @@ def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
             vol.Required(CONF_DOMAINS, default=defaults.get(CONF_DOMAINS, "")): str,
             vol.Required(CONF_DUCKDNS_TOKEN): PASSWORD_SELECTOR,
-            vol.Required(
-                CONF_RECORDS, default=defaults.get(CONF_RECORDS, DEFAULT_RECORDS)
-            ): RECORDS_SELECTOR,
         }
     )
 
 
-async def _validate(
-    hass, data: dict[str, Any], records: str
-) -> tuple[str | None, dict[str, str]]:
-    """Read the address (if needed) and update DuckDNS once."""
-    errors: dict[str, str] = {}
-    ipv6: str | None = None
-    if records != RECORDS_IPV4:
-        try:
-            ipv6 = await async_get_wan_ipv6(
-                data[CONF_HOST], data[CONF_PORT], data[CONF_USERNAME],
-                data[CONF_PASSWORD], DEFAULT_TARGET,
-            )
-        except InvalidAuth:
-            errors["base"] = "invalid_auth"
-        except CannotConnect:
-            errors["base"] = "cannot_connect"
-        except NoIPv6:
-            errors["base"] = "no_ipv6"
-        except Exception:
-            _LOGGER.exception("Unexpected error while reading the gateway")
-            errors["base"] = "unknown"
-        if errors:
-            return None, errors
+def _source_selector(
+    key: str, fixed: list[str], interfaces: Interfaces, family: str, current: str
+) -> SelectSelector:
+    """Fixed choices plus the WAN interfaces the gateway reported.
 
-    ipv4_keep = None
-    if records == RECORDS_IPV6:
+    The fixed choices are translated (selector.<key>.options), interfaces are
+    shown as "eth8 – 2a02:…". A configured interface that has no address at
+    the moment stays selectable.
+    """
+    options = [SelectOptionDict(value=v, label=v) for v in fixed]
+    for name, addr in wan_candidates(interfaces, family).items():
+        label = f"{name} – {addr.address}"
+        if not addr.public:
+            label += " (privat/CGNAT)"
+        options.append(SelectOptionDict(value=IFACE_PREFIX + name, label=label))
+    if iface_of(current) and current not in {o["value"] for o in options}:
+        options.append(
+            SelectOptionDict(value=current, label=f"{iface_of(current)} – ?")
+        )
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=options, translation_key=key, mode=SelectSelectorMode.DROPDOWN
+        )
+    )
+
+
+def _sources_fields(interfaces: Interfaces, v4: str, v6: str) -> dict:
+    return {
+        vol.Required(CONF_IPV4_SOURCE, default=v4): _source_selector(
+            CONF_IPV4_SOURCE, [SRC_AUTO, SRC_OFF], interfaces, FAMILY_V4, v4
+        ),
+        vol.Required(CONF_IPV6_SOURCE, default=v6): _source_selector(
+            CONF_IPV6_SOURCE, [SRC_ACTIVE, SRC_OFF], interfaces, FAMILY_V6, v6
+        ),
+    }
+
+
+async def _list_interfaces(data: Mapping[str, Any]) -> Interfaces:
+    reading = await async_read_gateway(
+        data[CONF_HOST],
+        data[CONF_PORT],
+        data[CONF_USERNAME],
+        data[CONF_PASSWORD],
+        route_target=None,
+        addresses=True,
+    )
+    return reading.interfaces
+
+
+async def _read_checked(
+    data: Mapping[str, Any], v4: str, v6: str, target: str
+) -> tuple[str | None, str | None, dict[str, str]]:
+    """Read the chosen addresses; every chosen source must deliver one."""
+    if v4 == SRC_OFF and v6 == SRC_OFF:
+        return None, None, {"base": "nothing_selected"}
+    try:
+        ipv4, ipv6, problems = await async_read_sources(
+            data[CONF_HOST],
+            data[CONF_PORT],
+            data[CONF_USERNAME],
+            data[CONF_PASSWORD],
+            v4,
+            v6,
+            target,
+        )
+    except InvalidAuth:
+        return None, None, {"base": "invalid_auth"}
+    except CannotConnect:
+        return None, None, {"base": "cannot_connect"}
+    except Exception:
+        _LOGGER.exception("Unexpected error while reading the gateway")
+        return None, None, {"base": "unknown"}
+    if problems:
+        return None, None, {"base": problems[0].key}
+    return ipv4, ipv6, {}
+
+
+async def _validate(
+    hass: HomeAssistant, data: Mapping[str, Any], v4: str, v6: str
+) -> dict[str, str]:
+    """Read the chosen addresses and update DuckDNS once."""
+    ipv4, ipv6, errors = await _read_checked(data, v4, v6, DEFAULT_TARGET)
+    if errors:
+        return errors
+    if v4 == SRC_OFF:
         first = data[CONF_DOMAINS].split(",")[0]
-        ipv4_keep = await async_resolve_ipv4(f"{first}.duckdns.org")
+        ipv4 = await async_resolve_ipv4(f"{first}.duckdns.org")
     try:
         await async_update_duckdns(
             async_get_clientsession(hass),
             data[CONF_DOMAINS],
             data[CONF_DUCKDNS_TOKEN],
             ipv6=ipv6,
-            ipv4=ipv4_keep,
+            ipv4=ipv4,
         )
     except DuckDnsError:
-        errors["base"] = "duckdns_failed"
-    return ipv6, errors
+        return {"base": "duckdns_failed"}
+    return {}
 
 
 class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -133,9 +194,14 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {}
+        self._interfaces: Interfaces = {}
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Gateway login and DuckDNS; the gateway is asked for its WANs."""
         errors: dict[str, str] = {}
         if user_input is not None:
             user_input[CONF_DOMAINS] = normalize_domains(user_input[CONF_DOMAINS])
@@ -146,16 +212,18 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
                     f"{user_input[CONF_HOST]}|{user_input[CONF_DOMAINS]}"
                 )
                 self._abort_if_unique_id_configured()
-                records = user_input[CONF_RECORDS]
-                _, errors = await _validate(self.hass, user_input, records)
-                if not errors:
-                    first = user_input[CONF_DOMAINS].split(",")[0]
-                    data = {k: v for k, v in user_input.items() if k != CONF_RECORDS}
-                    return self.async_create_entry(
-                        title=f"{first}.duckdns.org",
-                        data=data,
-                        options={CONF_RECORDS: records},
-                    )
+                try:
+                    self._interfaces = await _list_interfaces(user_input)
+                except InvalidAuth:
+                    errors["base"] = "invalid_auth"
+                except CannotConnect:
+                    errors["base"] = "cannot_connect"
+                except Exception:
+                    _LOGGER.exception("Unexpected error while reading the gateway")
+                    errors["base"] = "unknown"
+                else:
+                    self._data = user_input
+                    return await self.async_step_sources()
         # Refill the form after an error, but never echo the secrets back.
         keep = {
             k: v
@@ -165,6 +233,30 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=_user_schema(keep),
+            errors=errors,
+        )
+
+    async def async_step_sources(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Which address goes to DuckDNS, from which WAN."""
+        errors: dict[str, str] = {}
+        v4 = DEFAULT_IPV4_SOURCE
+        v6 = DEFAULT_IPV6_SOURCE
+        if user_input is not None:
+            v4 = user_input[CONF_IPV4_SOURCE]
+            v6 = user_input[CONF_IPV6_SOURCE]
+            errors = await _validate(self.hass, self._data, v4, v6)
+            if not errors:
+                first = self._data[CONF_DOMAINS].split(",")[0]
+                return self.async_create_entry(
+                    title=f"{first}.duckdns.org",
+                    data=self._data,
+                    options={CONF_IPV4_SOURCE: v4, CONF_IPV6_SOURCE: v6},
+                )
+        return self.async_show_form(
+            step_id="sources",
+            data_schema=vol.Schema(_sources_fields(self._interfaces, v4, v6)),
             errors=errors,
         )
 
@@ -180,8 +272,7 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = {**entry.data, CONF_PASSWORD: user_input[CONF_PASSWORD]}
-            records = entry.options.get(CONF_RECORDS, DEFAULT_RECORDS)
-            _, errors = await _validate(self.hass, data, records)
+            errors = await _validate(self.hass, data, *get_sources(entry.options))
             if not errors:
                 return self.async_update_reload_and_abort(entry, data=data)
         return self.async_show_form(
@@ -215,8 +306,7 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
                 if new_unique_id != entry.unique_id:
                     await self.async_set_unique_id(new_unique_id)
                     self._abort_if_unique_id_configured()
-                records = entry.options.get(CONF_RECORDS, DEFAULT_RECORDS)
-                _, errors = await _validate(self.hass, data, records)
+                errors = await _validate(self.hass, data, *get_sources(entry.options))
                 if not errors:
                     first = data[CONF_DOMAINS].split(",")[0]
                     return self.async_update_reload_and_abort(
@@ -250,20 +340,42 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class UdmIpv6OptionsFlow(OptionsFlow):
-    """Polling interval, lookup target, forced refresh."""
+    """Address sources, polling interval, settle time, forced refresh."""
+
+    def __init__(self) -> None:
+        self._interfaces: Interfaces | None = None
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(data=user_input)
+        entry = self.config_entry
+        opts = entry.options
+        errors: dict[str, str] = {}
+        if self._interfaces is None:
+            # The WAN list comes from the gateway. If it can't be reached the
+            # form still opens, with the fixed choices and the current one.
+            try:
+                self._interfaces = await _list_interfaces(entry.data)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Could not list the gateway interfaces: %s", err)
+                self._interfaces = {}
 
-        opts = self.config_entry.options
+        if user_input is not None:
+            v4 = user_input[CONF_IPV4_SOURCE]
+            v6 = user_input[CONF_IPV6_SOURCE]
+            if (v4, v6) != get_sources(opts) or (v4 == SRC_OFF and v6 == SRC_OFF):
+                _, _, errors = await _read_checked(
+                    entry.data, v4, v6, user_input[CONF_TARGET]
+                )
+            if not errors:
+                # Replaces all options; the old "records" key is dropped.
+                return self.async_create_entry(data=user_input)
+            opts = user_input
+
+        v4, v6 = get_sources(opts)
         schema = vol.Schema(
             {
-                vol.Required(
-                    CONF_RECORDS, default=opts.get(CONF_RECORDS, DEFAULT_RECORDS)
-                ): RECORDS_SELECTOR,
+                **_sources_fields(self._interfaces, v4, v6),
                 vol.Required(
                     CONF_SCAN_INTERVAL_MIN,
                     default=opts.get(CONF_SCAN_INTERVAL_MIN, DEFAULT_SCAN_INTERVAL_MIN),
@@ -290,4 +402,4 @@ class UdmIpv6OptionsFlow(OptionsFlow):
                 ): str,
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

@@ -3,22 +3,20 @@
     "step": {
       "user": {
         "title": "UniFi gateway and DuckDNS",
-        "description": "Home Assistant logs into the gateway via SSH, reads its public IPv6 address and writes it to DuckDNS as an AAAA record.",
+        "description": "Home Assistant logs into the gateway via SSH and reads its WAN addresses. In the next step you choose which address goes to DuckDNS from which WAN.",
         "data": {
           "host": "Gateway address",
           "port": "SSH port",
           "username": "SSH user",
           "password": "SSH password",
           "domains": "DuckDNS domain(s)",
-          "duckdns_token": "DuckDNS token",
-          "records": "Records to update"
+          "duckdns_token": "DuckDNS token"
         },
         "data_description": {
           "host": "IP address of the UDM / UXG / UCG, e.g. 192.168.1.1",
           "username": "On UniFi OS this is usually root. The SSH password is set in the UniFi console under Settings → Control Plane → Console → SSH.",
           "domains": "Only the name, e.g. myhome (myhome.duckdns.org also works). Several names separated by commas.",
-          "duckdns_token": "The token shown on duckdns.org after login.",
-          "records": "IPv4 + IPv6, only IPv4 or only IPv6. The IPv4 address is detected by DuckDNS itself (the public IPv4 the request comes from)."
+          "duckdns_token": "The token shown on duckdns.org after login."
         }
       },
       "reauth_confirm": {
@@ -42,15 +40,30 @@
         "data_description": {
           "domains": "Only the name, e.g. myhome. Several names separated by commas."
         }
+      },
+      "sources": {
+        "title": "What goes to DuckDNS",
+        "description": "The list shows the WAN interfaces the gateway reported with their current address. Addresses marked private/CGNAT can't be reached from outside and are not sent. The choice is checked once by reading the addresses and sending them to DuckDNS.",
+        "data": {
+          "ipv4_source": "IPv4 (A record)",
+          "ipv6_source": "IPv6 (AAAA record)"
+        },
+        "data_description": {
+          "ipv4_source": "Automatic: DuckDNS takes the public IPv4 the request comes from. A WAN: its public IPv4, read from the gateway. Unchanged: the A record is left as it is.",
+          "ipv6_source": "Active WAN: the address the gateway currently uses towards the internet (follows a failover). A WAN: the address of this WAN only. Unchanged: the AAAA record is left as it is."
+        }
       }
     },
     "error": {
       "cannot_connect": "The gateway cannot be reached via SSH. Check address, port and that SSH is enabled.",
       "invalid_auth": "SSH user or password is wrong.",
-      "no_ipv6": "The gateway has no global IPv6 address (no IPv6 from the provider, or IPv6 disabled on the WAN).",
+      "no_ipv6": "No usable public IPv6 on the chosen WAN (no IPv6 from the provider, WAN down, or IPv6 disabled).",
       "duckdns_failed": "DuckDNS refused the update. Check domain and token.",
       "no_domain": "Enter at least one DuckDNS domain.",
-      "unknown": "Unexpected error, see the log."
+      "unknown": "Unexpected error, see the log.",
+      "no_ipv4": "The chosen WAN has no IPv4 address right now (WAN down?).",
+      "ipv4_not_public": "The IPv4 of the chosen WAN is not public (private address or CGNAT, e.g. Starlink, LTE, DS-Lite). It can't be reached from outside, so it is not sent.",
+      "nothing_selected": "Choose at least one address to send."
     },
     "abort": {
       "already_configured": "This gateway and domain are already set up.",
@@ -63,20 +76,33 @@
       "init": {
         "title": "Options",
         "data": {
+          "ipv4_source": "IPv4 (A record)",
+          "ipv6_source": "IPv6 (AAAA record)",
           "scan_interval_minutes": "Check every",
           "force_update_hours": "Send to DuckDNS at least every",
           "target": "Lookup address",
-          "records": "Records to update",
-          "settle_seconds": "Wait before sending a new IPv6"
+          "settle_seconds": "Wait before sending a new address"
         },
         "data_description": {
-          "scan_interval_minutes": "How often the gateway is asked for its address. DuckDNS is only contacted when the address changed.",
+          "ipv4_source": "Which IPv4 goes to DuckDNS. If the chosen WAN has no public IPv4, the A record stays unchanged and the problem sensor turns on.",
+          "ipv6_source": "Which IPv6 goes to DuckDNS. If the chosen WAN has no IPv6, the AAAA record stays unchanged and the problem sensor turns on.",
+          "scan_interval_minutes": "How often the gateway is asked for its addresses. With IPv4 'Automatic' DuckDNS is contacted every time (only DuckDNS sees a change of the IPv4), otherwise only when an address changed.",
           "force_update_hours": "Send the address to DuckDNS again after this many hours even without a change. 0 = only on change.",
-          "target": "Any global IPv6 address. The gateway is only asked which source address it would use to reach it.",
-          "records": "IPv4 + IPv6, only IPv4 or only IPv6. The IPv4 address is detected by DuckDNS itself (the public IPv4 the request comes from).",
-          "settle_seconds": "When the gateway reports a changed IPv6, wait this long, read it again and only then send it to DuckDNS. Prevents sending an address that is about to change again (e.g. right after a WAN switch). 0 = send immediately."
+          "target": "Any global IPv6 address. The gateway is only asked which source address it would use to reach it. Only used for IPv6 'Active WAN'.",
+          "settle_seconds": "When the gateway reports a changed address, wait this long, read it again and only then send it to DuckDNS. Prevents sending an address that is about to change again (e.g. right after a WAN switch). 0 = send at once."
         }
       }
+    },
+    "error": {
+      "cannot_connect": "The gateway cannot be reached via SSH. Check address, port and that SSH is enabled.",
+      "invalid_auth": "SSH user or password is wrong.",
+      "no_ipv6": "No usable public IPv6 on the chosen WAN (no IPv6 from the provider, WAN down, or IPv6 disabled).",
+      "duckdns_failed": "DuckDNS refused the update. Check domain and token.",
+      "no_domain": "Enter at least one DuckDNS domain.",
+      "unknown": "Unexpected error, see the log.",
+      "no_ipv4": "The chosen WAN has no IPv4 address right now (WAN down?).",
+      "ipv4_not_public": "The IPv4 of the chosen WAN is not public (private address or CGNAT, e.g. Starlink, LTE, DS-Lite). It can't be reached from outside, so it is not sent.",
+      "nothing_selected": "Choose at least one address to send."
     }
   },
   "entity": {
@@ -94,6 +120,9 @@
       },
       "duckdns_ipv4": {
         "name": "DuckDNS IPv4"
+      },
+      "wan_ipv4": {
+        "name": "WAN IPv4"
       }
     },
     "binary_sensor": {
@@ -117,15 +146,20 @@
       "message": "The gateway refused the SSH login."
     },
     "read_failed": {
-      "message": "Could not read the IPv6 address from the gateway: {error}"
+      "message": "The gateway could not be read: {error}"
     }
   },
   "selector": {
-    "records": {
+    "ipv4_source": {
       "options": {
-        "both": "IPv4 and IPv6",
-        "ipv4": "Only IPv4 (IPv6 record stays unchanged)",
-        "ipv6": "Only IPv6 (IPv4 record stays unchanged)"
+        "auto": "Automatic (detected by DuckDNS)",
+        "off": "Unchanged (A record is not touched)"
+      }
+    },
+    "ipv6_source": {
+      "options": {
+        "active": "Active WAN",
+        "off": "Unchanged (AAAA record is not touched)"
       }
     }
   }

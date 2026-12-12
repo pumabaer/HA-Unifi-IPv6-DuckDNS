@@ -19,27 +19,26 @@ from .api import (
     CannotConnect,
     DuckDnsError,
     InvalidAuth,
-    NoIPv6,
-    async_get_wan_ipv6,
+    async_read_sources,
     async_resolve_ipv4,
     async_update_duckdns,
+    get_sources,
+    iface_of,
+    needs_ssh,
 )
 from .const import (
     CONF_DOMAINS,
     CONF_DUCKDNS_TOKEN,
     CONF_FORCE_HOURS,
-    CONF_RECORDS,
     CONF_SCAN_INTERVAL_MIN,
     CONF_SETTLE_SECONDS,
     CONF_TARGET,
     DEFAULT_FORCE_HOURS,
-    DEFAULT_RECORDS,
     DEFAULT_SCAN_INTERVAL_MIN,
     DEFAULT_SETTLE_SECONDS,
     DEFAULT_TARGET,
     DOMAIN,
-    RECORDS_IPV4,
-    RECORDS_IPV6,
+    SRC_AUTO,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,8 +50,10 @@ type UdmIpv6ConfigEntry = ConfigEntry[UdmIpv6Coordinator]
 class UdmIpv6Data:
     """What the entities show."""
 
+    ipv4: str | None = None
     ipv6: str | None = None
     last_check: datetime | None = None
+    read_error: str | None = None
     duckdns_ipv4: str | None = None
     duckdns_ipv6: str | None = None
     duckdns_last_update: datetime | None = None
@@ -61,12 +62,13 @@ class UdmIpv6Data:
 
 
 class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
-    """Reads the WAN IPv6 via SSH and updates DuckDNS.
+    """Reads the WAN addresses via SSH and updates DuckDNS.
 
-    What is sent depends on the "records" option:
-    - both: IPv6 from the gateway, IPv4 auto-detected by DuckDNS
-    - ipv4: only IPv4 (auto-detected by DuckDNS), AAAA record untouched, no SSH
-    - ipv6: only IPv6; the current A record is sent back unchanged
+    One source per address family (options ipv4_source / ipv6_source):
+    - IPv4: off (A record unchanged) / auto (DuckDNS detects it) /
+      iface:<name> (public IPv4 of that WAN interface)
+    - IPv6: off (AAAA unchanged) / active (WAN in use) / iface:<name>
+    A changed address is only sent after it was read twice, `settle` s apart.
     """
 
     config_entry: UdmIpv6ConfigEntry
@@ -81,15 +83,15 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
             update_interval=timedelta(minutes=minutes),
         )
         self._session = async_get_clientsession(hass)
-        self._pushed_ipv6: str | None = None
+        self._pushed: dict[str, str | None] = {"ipv4": None, "ipv6": None}
+        self._candidate: dict[str, tuple[str, datetime] | None] = {
+            "ipv4": None,
+            "ipv6": None,
+        }
         self._force_next = True  # push once after start
         self._state = UdmIpv6Data()
-        self._candidate: tuple[str, datetime] | None = None
         self._recheck_unsub = None
-
-    @property
-    def records(self) -> str:
-        return self.config_entry.options.get(CONF_RECORDS, DEFAULT_RECORDS)
+        self.ipv4_source, self.ipv6_source = get_sources(entry.options)
 
     @property
     def _force_interval(self) -> timedelta | None:
@@ -99,27 +101,6 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
     def request_forced_push(self) -> None:
         """Make the next refresh contact DuckDNS even if nothing changed."""
         self._force_next = True
-
-    async def _async_read_ipv6(self) -> str:
-        data = self.config_entry.data
-        try:
-            return await async_get_wan_ipv6(
-                data[CONF_HOST],
-                data[CONF_PORT],
-                data[CONF_USERNAME],
-                data[CONF_PASSWORD],
-                self.config_entry.options.get(CONF_TARGET, DEFAULT_TARGET),
-            )
-        except InvalidAuth as err:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN, translation_key="invalid_auth"
-            ) from err
-        except (CannotConnect, NoIPv6) as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="read_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
 
     async def async_shutdown(self) -> None:
         if self._recheck_unsub:
@@ -137,7 +118,7 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
 
         self._recheck_unsub = async_call_later(self.hass, seconds + 1, _recheck)
 
-    def _confirm_ipv6(self, ipv6: str, now: datetime) -> str | None:
+    def _confirm(self, family: str, value: str | None, now: datetime) -> str | None:
         """Return the address once it has been read twice, `settle` s apart.
 
         A new address is not sent at once: SSH is asked again after the
@@ -145,69 +126,104 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
         Right after a WAN switch or prefix change the gateway can briefly
         report the old address.
         """
+        if value is None:
+            self._candidate[family] = None
+            return None
         settle = int(
             self.config_entry.options.get(CONF_SETTLE_SECONDS, DEFAULT_SETTLE_SECONDS)
         )
-        if not settle or ipv6 == self._pushed_ipv6:
-            self._candidate = None
-            return ipv6
-        if self._candidate and self._candidate[0] == ipv6:
-            if now - self._candidate[1] >= timedelta(seconds=settle):
-                self._candidate = None
-                return ipv6
-            self._schedule_recheck(
-                max(1, settle - int((now - self._candidate[1]).total_seconds()))
-            )
+        if not settle or value == self._pushed[family]:
+            self._candidate[family] = None
+            return value
+        candidate = self._candidate[family]
+        if candidate and candidate[0] == value:
+            waited = now - candidate[1]
+            if waited >= timedelta(seconds=settle):
+                self._candidate[family] = None
+                return value
+            self._schedule_recheck(max(1, settle - int(waited.total_seconds())))
             return None
         _LOGGER.info(
-            "WAN IPv6 now %s, reading again in %s s before sending it to DuckDNS",
-            ipv6,
+            "WAN %s now %s, reading again in %s s before sending it to DuckDNS",
+            "IPv4" if family == "ipv4" else "IPv6",
+            value,
             settle,
         )
-        self._candidate = (ipv6, now)
+        self._candidate[family] = (value, now)
         self._schedule_recheck(settle)
         return None
+
+    async def _async_read(self) -> tuple[str | None, str | None, str | None]:
+        data = self.config_entry.data
+        try:
+            ipv4, ipv6, errors = await async_read_sources(
+                data[CONF_HOST],
+                data[CONF_PORT],
+                data[CONF_USERNAME],
+                data[CONF_PASSWORD],
+                self.ipv4_source,
+                self.ipv6_source,
+                self.config_entry.options.get(CONF_TARGET, DEFAULT_TARGET),
+            )
+        except InvalidAuth as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="invalid_auth"
+            ) from err
+        except CannotConnect as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="read_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        error = "; ".join(str(e) for e in errors) or None
+        if error:
+            _LOGGER.warning("Gateway address not usable: %s", error)
+        return ipv4, ipv6, error
 
     async def _async_update_data(self) -> UdmIpv6Data:
         data = self.config_entry.data
         state = self._state
         now = dt_util.utcnow()
-        records = self.records
 
-        ipv6: str | None = None
-        confirmed: str | None = None
-        if records != RECORDS_IPV4:
-            ipv6 = await self._async_read_ipv6()
-            if state.ipv6 and state.ipv6 != ipv6:
-                _LOGGER.info("WAN IPv6 changed from %s to %s", state.ipv6, ipv6)
-            confirmed = self._confirm_ipv6(ipv6, now)
-        state.ipv6 = ipv6
+        ipv4 = ipv6 = None
+        state.read_error = None
+        if needs_ssh(self.ipv4_source, self.ipv6_source):
+            ipv4, ipv6, state.read_error = await self._async_read()
+        for family, old, new in (("ipv4", state.ipv4, ipv4), ("ipv6", state.ipv6, ipv6)):
+            if old and new and old != new:
+                _LOGGER.info("WAN %s changed from %s to %s", family, old, new)
+        state.ipv4, state.ipv6 = ipv4, ipv6
         state.last_check = now
+        confirmed4 = self._confirm("ipv4", ipv4, now)
+        confirmed6 = self._confirm("ipv6", ipv6, now)
 
-        if records == RECORDS_IPV6:
-            # Only the AAAA record: contact DuckDNS when a confirmed address
-            # differs from the one sent last, or when forced.
-            due = confirmed is not None and (
+        if self.ipv4_source == SRC_AUTO:
+            # The public IPv4 is only known to DuckDNS (auto-detection), so a
+            # change can only be noticed by asking every time. Addresses not
+            # confirmed yet are left out, so their record stays as it is.
+            due = True
+        else:
+            sendable = {"ipv4": confirmed4, "ipv6": confirmed6}
+            due = any(v is not None for v in sendable.values()) and (
                 self._force_next
-                or confirmed != self._pushed_ipv6
+                or any(
+                    v is not None and v != self._pushed[k] for k, v in sendable.items()
+                )
                 or (
                     self._force_interval is not None
                     and state.duckdns_last_update is not None
                     and now - state.duckdns_last_update >= self._force_interval
                 )
             )
-        else:
-            # The public IPv4 is only known to DuckDNS (auto-detection), so a
-            # change can only be noticed by asking every time. An IPv6 that is
-            # not confirmed yet is left out, so the AAAA record stays as it is.
-            due = True
 
         if due:
-            ipv4_keep = None
-            if records == RECORDS_IPV6:
+            send4 = confirmed4
+            if send4 is None and self.ipv4_source != SRC_AUTO:
+                # Without ip= DuckDNS may fill in the IPv4 the request comes
+                # from (Home Assistant's), so send the current A record back.
                 first = data[CONF_DOMAINS].split(",")[0]
-                ipv4_keep = await async_resolve_ipv4(f"{first}.duckdns.org")
-                if ipv4_keep is None:
+                send4 = await async_resolve_ipv4(f"{first}.duckdns.org")
+                if send4 is None:
                     _LOGGER.debug(
                         "No A record found for %s.duckdns.org; DuckDNS may fill one in",
                         first,
@@ -217,8 +233,8 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
                     self._session,
                     data[CONF_DOMAINS],
                     data[CONF_DUCKDNS_TOKEN],
-                    ipv6=confirmed,
-                    ipv4=ipv4_keep,
+                    ipv6=confirmed6,
+                    ipv4=send4,
                 )
             except DuckDnsError as err:
                 _LOGGER.warning("DuckDNS update failed: %s", err)
@@ -229,11 +245,11 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
                     _LOGGER.info(
                         "DuckDNS updated: IPv4 %s, IPv6 %s", result.ipv4, result.ipv6
                     )
-                if confirmed is not None:
-                    self._pushed_ipv6 = confirmed
-                    self._force_next = False
-                elif records == RECORDS_IPV4:
-                    self._force_next = False
+                if confirmed4 is not None:
+                    self._pushed["ipv4"] = confirmed4
+                if confirmed6 is not None:
+                    self._pushed["ipv6"] = confirmed6
+                self._force_next = False
                 state.duckdns_ok = True
                 state.duckdns_error = None
                 state.duckdns_ipv4 = result.ipv4
@@ -241,3 +257,7 @@ class UdmIpv6Coordinator(DataUpdateCoordinator[UdmIpv6Data]):
                 state.duckdns_last_update = now
 
         return state
+
+    @property
+    def ipv4_iface(self) -> str | None:
+        return iface_of(self.ipv4_source)
