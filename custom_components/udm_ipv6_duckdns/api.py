@@ -7,9 +7,10 @@ import ipaddress
 import logging
 import re
 import shlex
+import socket
 
 import aiohttp
-import asyncssh
+import paramiko
 
 from .const import DUCKDNS_TIMEOUT, DUCKDNS_URL, SSH_TIMEOUT
 
@@ -65,31 +66,51 @@ def parse_source_address(output: str) -> str:
     return str(address)
 
 
+def _ssh_run(
+    host: str, port: int, username: str, password: str, command: str
+) -> tuple[int, str, str]:
+    """Run one command over SSH (blocking, runs in a worker thread)."""
+    client = paramiko.SSHClient()
+    # Like `check_known_hosts: false` of the SSH Command integration: the
+    # connection only goes to the gateway in the own LAN.
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    try:
+        client.connect(
+            host,
+            port=port,
+            username=username,
+            password=password,
+            timeout=SSH_TIMEOUT,
+            banner_timeout=SSH_TIMEOUT,
+            auth_timeout=SSH_TIMEOUT,
+            look_for_keys=False,
+            allow_agent=False,
+        )
+        _stdin, stdout, stderr = client.exec_command(command, timeout=SSH_TIMEOUT)
+        out = stdout.read().decode(errors="replace")
+        err = stderr.read().decode(errors="replace")
+        status = stdout.channel.recv_exit_status()
+        return status, out, err
+    finally:
+        client.close()
+
+
 async def async_get_wan_ipv6(
     host: str, port: int, username: str, password: str, target: str
 ) -> str:
     """Log into the gateway and ask which IPv6 source address it uses."""
     command = f"ip -6 route get {shlex.quote(target)}"
     try:
-        async with asyncio.timeout(SSH_TIMEOUT):
-            async with asyncssh.connect(
-                host,
-                port=port,
-                username=username,
-                password=password,
-                known_hosts=None,
-                client_keys=None,
-            ) as conn:
-                result = await conn.run(command, check=False)
-    except asyncssh.PermissionDenied as err:
+        status, output, stderr = await asyncio.to_thread(
+            _ssh_run, host, port, username, password, command
+        )
+    except paramiko.AuthenticationException as err:
         raise InvalidAuth(str(err)) from err
-    except (OSError, asyncssh.Error, TimeoutError) as err:
+    except (paramiko.SSHException, OSError, socket.timeout, EOFError) as err:
         raise CannotConnect(f"{type(err).__name__}: {err}") from err
 
-    output = str(result.stdout or "")
-    if result.exit_status != 0:
-        stderr = str(result.stderr or "").strip()
-        raise NoIPv6(f"'{command}' exited with {result.exit_status}: {stderr}")
+    if status != 0:
+        raise NoIPv6(f"'{command}' exited with {status}: {stderr.strip()}")
     return parse_source_address(output)
 
 

@@ -10,7 +10,7 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/pumabaer/ha-udm-ipv6-duckdns/issues",
   "requirements": [
-    "asyncssh>=2.14.0"
+    "paramiko>=3.4.0"
   ],
-  "version": "2026.12.0"
+  "version": "2026.12.1"
 }
