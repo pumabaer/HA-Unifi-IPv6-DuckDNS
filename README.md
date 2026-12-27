@@ -65,13 +65,24 @@ no outdated value is kept. Entity IDs follow the language of your Home Assistant
 
 ### Installation
 
-**Marketplace / HACS:** add this repository as a custom repository (type *Integration*),
-install it, restart Home Assistant.
+<!-- ha-marketplace:exclude-start -->
+[![Open in the Marketplace of your Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pumabaer&repository=HA-Unifi-IPv6-DuckDNS&category=integration)
+
+**Marketplace / HACS:** use the button above, or add this repository as a custom
+repository (type *Integration*). Install it and restart Home Assistant.
+
+As long as this repository is not in the catalog, the Marketplace needs a connection to
+GitHub. Restart Home Assistant when it asks you to; with HACS, always restart.
 
 **Manual:** copy the folder `custom_components/udm_ipv6_duckdns` to
 `/config/custom_components/` and restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
-Then: *Settings → Devices & services → Add integration → UniFi IPv6 DuckDNS*.
+Then add the integration:
+
+[![Add to your Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=udm_ipv6_duckdns)
+
+or *Settings → Devices & services → Add integration → UniFi IPv6 DuckDNS*.
 
 ### Setup
 
@@ -185,13 +196,25 @@ der Sprache deines Home Assistant.
 
 ### Installation
 
-**Über den Marketplace / HACS:** dieses Repository als benutzerdefiniertes Repository
-(Typ *Integration*) hinzufügen, installieren, Home Assistant neu starten.
+<!-- ha-marketplace:exclude-start -->
+[![Im Marketplace deines Home Assistant öffnen](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pumabaer&repository=HA-Unifi-IPv6-DuckDNS&category=integration)
+
+**Über den Marketplace / HACS:** den Knopf oben benutzen oder dieses Repository als
+benutzerdefiniertes Repository (Typ *Integration*) hinzufügen. Installieren und Home
+Assistant neu starten.
+
+Solange das Repository nicht im Katalog steht, braucht der Marketplace eine Verbindung zu
+GitHub. Home Assistant neu starten, wenn es dazu auffordert, mit HACS immer.
 
 **Manuell:** den Ordner `custom_components/udm_ipv6_duckdns` nach
 `/config/custom_components/` kopieren und Home Assistant neu starten.
+<!-- ha-marketplace:exclude-end -->
 
-Danach: *Einstellungen → Geräte & Dienste → Integration hinzufügen → UniFi IPv6 DuckDNS*.
+Danach die Integration hinzufügen:
+
+[![Zu deinem Home Assistant hinzufügen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=udm_ipv6_duckdns)
+
+oder *Einstellungen → Geräte & Dienste → Integration hinzufügen → UniFi IPv6 DuckDNS*.
 
 ### Einrichtung
 
