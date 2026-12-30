@@ -8,7 +8,12 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -335,12 +340,16 @@ class UdmIpv6ConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry) -> OptionsFlow:
+    def async_get_options_flow(config_entry: ConfigEntry) -> UdmIpv6OptionsFlow:
         return UdmIpv6OptionsFlow()
 
 
-class UdmIpv6OptionsFlow(OptionsFlow):
-    """Address sources, polling interval, settle time, forced refresh."""
+class UdmIpv6OptionsFlow(OptionsFlowWithReload):
+    """Address sources, polling interval, settle time, forced refresh.
+
+    Changed options reload the entry (OptionsFlowWithReload), so there is no
+    update listener.
+    """
 
     def __init__(self) -> None:
         self._interfaces: Interfaces | None = None
