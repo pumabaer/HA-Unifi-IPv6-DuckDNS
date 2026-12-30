@@ -1,0 +1,40 @@
+name: Release
+
+# Creates tag and GitHub release when the version in manifest.json has no tag yet.
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/udm_ipv6_duckdns/manifest.json
+      - .github/workflows/release.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create tag and release for a new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version custom_components/udm_ipv6_duckdns/manifest.json)
+          if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "Tag $version exists, nothing to do."
+            exit 0
+          fi
+          # Release text = message of the commit that last changed manifest.json,
+          # without trailer lines such as Co-Authored-By.
+          {
+            echo "## $version"
+            echo
+            git log -1 --format=%B -- custom_components/udm_ipv6_duckdns/manifest.json \
+              | grep -v -E '^[A-Za-z-]+: ' || true
+          } > notes.md
+          cat notes.md
+          gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file notes.md
